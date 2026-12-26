@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>추모 사진첩 — 故 고정하 님을 기억하며</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600&family=Noto+Serif+KR:wght@300;400;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Main Slideshow Stage -->
+  <main id="stage" class="stage" aria-label="추모 사진 슬라이드쇼">
+    <!-- Ambient blurred background layer -->
+    <div id="bgLayerA" class="bg-layer active"></div>
+    <div id="bgLayerB" class="bg-layer"></div>
+
+    <!-- Foreground photo layer (double-buffered for smooth crossfade) -->
+    <div class="photo-viewport">
+      <figure id="slideA" class="slide active">
+        <img id="imgA" alt="" draggable="false" />
+      </figure>
+      <figure id="slideB" class="slide">
+        <img id="imgB" alt="" draggable="false" />
+      </figure>
+    </div>
+
+    <!-- Subtle vignette & gradient scrim -->
+    <div class="scrim-top"></div>
+    <div class="scrim-bottom"></div>
+
+    <!-- Memorial Header (Top Left) -->
+    <header class="memorial-header" id="memorialHeader">
+      <p class="memorial-years" id="displayYears">1938 – 2026</p>
+      <h1 class="memorial-title" id="displayTitle">故 고정하 님을 기억하며</h1>
+      <p class="memorial-subtitle" id="displaySubtitle">함께했던 따뜻한 기억을 영원히 간직하겠습니다</p>
+    </header>
+
+    <!-- Current Photo Caption (Bottom Left) -->
+    <div class="caption-box" id="captionBox">
+      <div class="caption-meta">
+        <span class="caption-date" id="captionDate"></span>
+        <span class="caption-location" id="captionLocation"></span>
+      </div>
+      <p class="caption-text" id="captionText"></p>
+    </div>
+
+    <!-- Empty State when no photos exist -->
+    <section id="emptyState" class="empty-state hidden" aria-live="polite">
+      <div class="empty-card">
+        <div class="empty-flower" aria-hidden="true">✿</div>
+        <h2>아직 등록된 사진이 없습니다</h2>
+        <p>
+          故 고정하 님의 소중한 생전 사진을 이곳에 끌어다 놓거나<br />
+          아래 버튼을 눌러 사진을 추가해 주세요.
+        </p>
+        <div class="empty-actions">
+          <button id="emptyAddBtn" class="btn btn-primary" type="button">사진 추가하기</button>
+          <button id="emptyManageBtn" class="btn btn-ghost" type="button">문구 및 설정</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Audio autoplay prompt -->
+    <button id="audioPrompt" class="audio-prompt hidden" type="button">
+      <span aria-hidden="true">♪</span> 화면을 클릭하면 잔잔한 추모 음악이 재생됩니다
+    </button>
+
+    <!-- Upload progress toast -->
+    <div id="uploadToast" class="upload-toast hidden" role="status" aria-live="polite">
+      <span id="uploadToastText">사진 업로드 중...</span>
+      <div class="upload-toast-track"><div id="uploadToastBar" class="upload-toast-bar"></div></div>
+    </div>
+
+    <!-- Auto-hiding Control Bar -->
+    <nav id="controlsBar" class="controls-bar" aria-label="슬라이드쇼 제어">
+      <div class="controls-left">
+        <button id="prevBtn" class="icon-btn" type="button" title="이전 사진 (←)" aria-label="이전 사진">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <button id="playPauseBtn" class="icon-btn primary-icon" type="button" title="재생/일시정지 (Space)" aria-label="재생 또는 일시정지">
+          <svg id="pauseIcon" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+          <svg id="playIcon" class="hidden" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v14l11-7-11-7z"/></svg>
+        </button>
+        <button id="nextBtn" class="icon-btn" type="button" title="다음 사진 (→)" aria-label="다음 사진">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18l6-6-6-6"/></svg>
+        </button>
+        <button id="slideCounter" class="slide-counter" type="button" title="클릭해 원하는 사진 번호로 이동">0 / 0</button>
+      </div>
+
+      <div class="controls-center">
+        <div class="control-pill interval-control" title="전환 간격 (슬라이드: 0.5초 / 시간 클릭: 5~30초 선택)">
+          <label for="intervalSlider">간격</label>
+          <input id="intervalSlider" type="range" min="2" max="30" step="0.5" value="8" aria-label="슬라이드 전환 간격 (초)" />
+          <div class="interval-dropdown-wrap">
+            <button id="intervalValueBtn" class="interval-value-btn" type="button" aria-haspopup="listbox" aria-expanded="false" title="클릭해서 5초~30초(1초 간격) 직접 선택">8.0초</button>
+            <div id="intervalDropdown" class="interval-dropdown hidden" role="listbox" aria-label="전환 간격 목록"></div>
+          </div>
+        </div>
+
+        <div class="bgm-controls">
+          <button id="muteBtn" class="icon-btn" type="button" title="배경음악 켜기/음소거 (A)" aria-label="배경음악 켜기 또는 음소거">
+            <svg id="soundOnIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            <svg id="soundOffIcon" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M11 5L6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+          </button>
+          <input id="volumeSlider" type="range" min="0" max="1" step="0.05" value="0.45" aria-label="배경음악 음량" />
+        </div>
+      </div>
+
+      <div class="controls-right">
+        <button id="manageBtn" class="btn btn-sm btn-accent" type="button" title="사진 추가·삭제 및 설정 (M)">
+          사진 관리 · 설정
+        </button>
+        <button id="fullscreenBtn" class="btn btn-sm btn-ghost fullscreen-btn" type="button" title="전체 화면 전환 (F / 화면 더블클릭)" aria-label="전체 화면">
+          <svg id="fsEnterIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+          <svg id="fsExitIcon" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg>
+          <span id="fullscreenLabel">전체 화면</span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- Progress bar at very bottom -->
+    <div class="progress-track">
+      <div id="progressBar" class="progress-bar"></div>
+    </div>
+  </main>
+
+  <!-- Drag & Drop Overlay -->
+  <div id="dropOverlay" class="drop-overlay hidden">
+    <div class="drop-overlay-inner">
+      <p>이곳에 사진을 놓아 추모 사진첩에 추가하세요</p>
+    </div>
+  </div>
+
+  <!-- Photo Management & Settings Modal -->
+  <aside id="manageModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-backdrop" id="modalBackdrop"></div>
+    <div class="modal-panel">
+      <header class="modal-header">
+        <h2 id="modalTitle">추모 사진첩 관리</h2>
+        <button id="closeModalBtn" class="icon-btn" type="button" aria-label="닫기">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </header>
+
+      <div class="modal-tabs" role="tablist">
+        <button class="tab-btn active" data-tab="photosTab" type="button" role="tab" aria-selected="true">사진 목록 (<span id="photoCountTab">0</span>)</button>
+        <button class="tab-btn" data-tab="settingsTab" type="button" role="tab" aria-selected="false">추모 문구 · 음악</button>
+        <button class="tab-btn" data-tab="shareTab" type="button" role="tab" aria-selected="false">GitHub Pages 공유</button>
+      </div>
+
+      <div class="modal-body">
+        <!-- Tab 1: Photos -->
+        <section id="photosTab" class="tab-panel active">
+          <div class="upload-zone" id="modalUploadZone">
+            <input id="photoFileInput" type="file" accept="image/*" multiple hidden />
+            <input id="photoFolderInput" type="file" accept="image/*" webkitdirectory directory multiple hidden />
+            <p class="upload-title">여기로 사진이나 폴더를 끌어다 놓거나 버튼을 눌러 여러 장을 한꺼번에 추가하세요</p>
+            <p class="upload-hint">추가한 사진은 자동 최적화되어 이 브라우저에 저장되며, 1,000장 이상도 안정적으로 재생됩니다.</p>
+            <div class="upload-actions">
+              <button id="selectPhotosBtn" class="btn btn-primary" type="button">사진 여러 장 선택</button>
+              <button id="selectFolderBtn" class="btn btn-ghost" type="button">폴더 통째로 선택</button>
+            </div>
+            <div id="modalUploadProgress" class="modal-upload-progress hidden">
+              <span id="modalUploadText">처리 중...</span>
+              <div class="upload-toast-track"><div id="modalUploadBar" class="upload-toast-bar"></div></div>
+            </div>
+          </div>
+
+          <div class="photo-toolbar">
+            <div class="view-mode-switch" role="group" aria-label="보기 방식">
+              <button id="viewModeGridBtn" class="view-mode-btn active" type="button">개별 사진</button>
+              <button id="viewModeGroupBtn" class="view-mode-btn" type="button">날짜 · 장소 그룹</button>
+            </div>
+            <input id="photoSearchInput" class="photo-search" type="search" placeholder="날짜 · 장소 · 메모 검색" aria-label="사진 검색" />
+            <select id="photoSortSelect" class="toolbar-select" aria-label="정렬 기준">
+              <option value="created">추가한 순서</option>
+              <option value="dateAsc">오래된 촬영순</option>
+              <option value="dateDesc">최신 촬영순</option>
+            </select>
+            <select id="photoFilterSelect" class="toolbar-select" aria-label="필터">
+              <option value="all">전체 보기</option>
+              <option value="noCaption">메모 없는 사진</option>
+              <option value="noMeta">날짜·장소 미상</option>
+            </select>
+          </div>
+
+          <div class="photo-subtoolbar">
+            <label class="checkbox-label">
+              <input type="checkbox" id="shuffleToggle" />
+              <span>무작위 순서로 재생</span>
+            </label>
+            <div class="toolbar-actions">
+              <button id="selectModeBtn" class="btn btn-sm btn-ghost" type="button">선택 모드</button>
+              <button id="restoreStaticBtn" class="btn btn-sm btn-ghost hidden" type="button">숨긴 폴더 사진 복원</button>
+              <button id="clearUserPhotosBtn" class="btn btn-sm btn-danger-ghost hidden" type="button">추가한 사진 모두 삭제</button>
+            </div>
+          </div>
+
+          <div id="bulkActionBar" class="bulk-action-bar hidden">
+            <span id="selectedCountText" class="selected-count">0장 선택됨</span>
+            <div class="bulk-actions">
+              <button id="selectPageBtn" class="btn btn-sm btn-ghost" type="button">현재 페이지 전체 선택</button>
+              <button id="clearSelectionBtn" class="btn btn-sm btn-ghost" type="button">선택 해제</button>
+              <button id="bulkEditCaptionBtn" class="btn btn-sm btn-accent" type="button">메모 일괄 입력</button>
+              <button id="bulkDeleteBtn" class="btn btn-sm btn-danger-ghost" type="button">선택 삭제</button>
+            </div>
+          </div>
+
+          <div id="photoGrid" class="photo-grid"></div>
+          <div id="photoPagination" class="photo-pagination hidden">
+            <button id="prevPageBtn" class="btn btn-sm btn-ghost" type="button">이전 페이지</button>
+            <span id="pageInfo" class="page-info">1 / 1</span>
+            <button id="nextPageBtn" class="btn btn-sm btn-ghost" type="button">다음 페이지</button>
+            <div class="page-jump">
+              <input id="pageJumpInput" type="number" min="1" placeholder="쪽" aria-label="이동할 페이지 번호" />
+              <button id="pageJumpBtn" class="btn btn-sm btn-ghost" type="button">이동</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tab 2: Settings & BGM -->
+        <section id="settingsTab" class="tab-panel">
+          <form id="settingsForm" class="settings-form">
+            <!-- Live Preview -->
+            <div class="settings-preview" aria-label="화면 상단 문구 미리보기">
+              <span class="settings-preview-badge">화면 미리보기</span>
+              <p class="memorial-years" id="previewYears">1938 – 2026</p>
+              <h3 class="memorial-title" id="previewTitle">故 고정하 님을 기억하며</h3>
+              <p class="memorial-subtitle" id="previewSubtitle">함께했던 따뜻한 기억을 영원히 간직하겠습니다</p>
+            </div>
+
+            <!-- Section 1: Memorial Text -->
+            <div class="settings-card">
+              <h3 class="settings-card-title">추모 문구</h3>
+              <div class="settings-grid-2">
+                <div class="form-group">
+                  <label for="inputTitle">추모 제목</label>
+                  <input id="inputTitle" type="text" placeholder="예: 故 고정하 님을 기억하며" />
+                </div>
+                <div class="form-group">
+                  <label for="inputYears">연도 / 부제</label>
+                  <input id="inputYears" type="text" placeholder="예: 1938 – 2026" />
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="inputSubtitle">하단 문구</label>
+                <input id="inputSubtitle" type="text" placeholder="예: 함께했던 따뜻한 기억을 영원히 간직하겠습니다" />
+              </div>
+              <label class="checkbox-label">
+                <input type="checkbox" id="showHeaderToggle" checked />
+                <span>좌측 상단에 추모 문구 표시</span>
+              </label>
+            </div>
+
+            <!-- Section 2: Slideshow Display & Timing -->
+            <div class="settings-card">
+              <h3 class="settings-card-title">슬라이드 연출 및 화면</h3>
+              <div class="settings-range-group">
+                <div class="settings-range-header">
+                  <label for="settingsIntervalSlider">사진 전환 간격 (0.5초 단위)</label>
+                  <span id="settingsIntervalValue" class="range-readout">8.0초</span>
+                </div>
+                <input id="settingsIntervalSlider" type="range" min="2" max="30" step="0.5" value="8" />
+                <p class="field-hint">전체 시간의 10% 페이드인 · 80% 사진 유지 · 10% 페이드아웃</p>
+              </div>
+
+              <div class="settings-range-group">
+                <div class="settings-range-header">
+                  <label for="bgBrightnessSlider">사진 주변 여백 밝기</label>
+                  <span id="bgBrightnessValue" class="range-readout">16%</span>
+                </div>
+                <input id="bgBrightnessSlider" type="range" min="0" max="40" step="2" value="16" />
+                <p class="field-hint">0%로 설정하면 세로/작은 사진 주변 여백이 완전히 검게 표시됩니다.</p>
+              </div>
+
+              <div class="settings-toggles">
+                <label class="checkbox-label">
+                  <input type="checkbox" id="kenBurnsToggle" checked />
+                  <span>부드러운 줌(Ken Burns) 효과 사용</span>
+                </label>
+                <label class="checkbox-label">
+                  <input type="checkbox" id="showMetaToggle" checked />
+                  <span>촬영 날짜 및 장소 표시</span>
+                </label>
+                <label class="checkbox-label">
+                  <input type="checkbox" id="settingsShuffleToggle" />
+                  <span>무작위 순서로 재생</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Section 3: BGM -->
+            <div class="settings-card">
+              <h3 class="settings-card-title">배경 음악 (BGM)</h3>
+              <p class="field-hint" id="bgmStatusText">기본 추모 피아노 연주곡이 설정되어 있습니다.</p>
+              <div class="settings-range-group">
+                <div class="settings-range-header">
+                  <label for="settingsVolumeSlider">배경 음악 음량</label>
+                  <span id="settingsVolumeValue" class="range-readout">45%</span>
+                </div>
+                <input id="settingsVolumeSlider" type="range" min="0" max="1" step="0.05" value="0.45" />
+              </div>
+              <label class="checkbox-label">
+                <input type="checkbox" id="settingsMuteToggle" />
+                <span>배경 음악 음소거</span>
+              </label>
+              <div class="bgm-actions">
+                <input id="bgmFileInput" type="file" accept="audio/*" hidden />
+                <button id="selectBgmBtn" class="btn btn-ghost btn-sm" type="button">다른 음악 파일 선택 (mp3/m4a)</button>
+                <button id="resetBgmBtn" class="btn btn-ghost btn-sm hidden" type="button">기본 음악으로 되돌리기</button>
+              </div>
+            </div>
+
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary">설정 저장</button>
+              <button id="resetSettingsBtn" type="button" class="btn btn-ghost">기본값으로 초기화</button>
+              <span id="settingsSavedMsg" class="saved-msg hidden">저장되었습니다</span>
+            </div>
+          </form>
+        </section>
+
+        <!-- Tab 3: GitHub Pages Share Guide -->
+        <section id="shareTab" class="tab-panel">
+          <div class="guide-box">
+            <h3>로컬 사용 안내</h3>
+            <p>
+              지금 추가하신 사진과 설정은 현재 기기의 브라우저에 저장됩니다.
+              장례식장 노트북에서 <code>index.html</code>을 열고 사진을 추가하신 뒤
+              <strong>전체 화면(F)</strong>으로 켜두시면 바로 사용하실 수 있습니다.
+            </p>
+
+            <h3>GitHub Pages로 가족들과 공유하기</h3>
+            <ol>
+              <li>프로젝트의 <code>photos/</code> 폴더 안에 공유할 사진 파일들을 넣습니다.</li>
+              <li>터미널에서 <code>python3 update-manifest.py</code>를 실행해 <code>photos/manifest.js</code>를 자동 생성합니다.</li>
+              <li>저장소를 GitHub에 푸시하고 <strong>Settings → Pages</strong>에서 브랜치를 선택해 배포합니다.</li>
+            </ol>
+            <p class="guide-note">
+              이미 웹에서 입력한 제목·문구·캡션 설정이 있다면 아래 버튼으로 <code>manifest.js</code>를 내려받아 <code>photos/manifest.js</code>에 덮어쓸 수도 있습니다.
+            </p>
+            <button id="exportManifestBtn" class="btn btn-accent btn-sm" type="button">현재 설정으로 manifest.js 다운로드</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </aside>
+
+  <audio id="bgmAudio" loop preload="auto"></audio>
+
+  <script src="photos/manifest.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
