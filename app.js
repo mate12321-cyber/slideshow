@@ -9,7 +9,7 @@
   const GROUP_PAGE_SIZE = 15;
   const SLIDE_URL_CACHE_LIMIT = 10;
   const UPLOAD_BATCH_SIZE = 15;
-  const IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif|avif|bmp)$/i;
+  const IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif|avif|bmp|heic|heif)$/i;
 
   const manifestConfig = window.MEMORIAL_CONFIG || {};
   const manifestPhotos = Array.isArray(window.MEMORIAL_PHOTOS) ? window.MEMORIAL_PHOTOS : [];
@@ -94,6 +94,7 @@
   const modalUploadProgress = document.getElementById('modalUploadProgress');
   const modalUploadText = document.getElementById('modalUploadText');
   const modalUploadBar = document.getElementById('modalUploadBar');
+  const modalUploadResult = document.getElementById('modalUploadResult');
 
   const shuffleToggle = document.getElementById('shuffleToggle');
   const viewModeGridBtn = document.getElementById('viewModeGridBtn');
@@ -439,29 +440,84 @@
 
   // --- EXIF & Location Helpers ---
   const OFFLINE_REGIONS = [
-    { name: '서울', lat: 37.5665, lon: 126.978, r: 0.22 },
-    { name: '인천', lat: 37.4563, lon: 126.7052, r: 0.25 },
-    { name: '수원 · 경기 남부', lat: 37.2636, lon: 127.0286, r: 0.35 },
-    { name: '고양 · 경기 북부', lat: 37.6584, lon: 126.832, r: 0.38 },
-    { name: '성남 · 용인', lat: 37.35, lon: 127.12, r: 0.25 },
-    { name: '춘천 · 강원', lat: 37.8813, lon: 127.7298, r: 0.6 },
-    { name: '강릉 · 동해안', lat: 37.7519, lon: 128.8761, r: 0.6 },
-    { name: '대전 · 세종', lat: 36.3504, lon: 127.3845, r: 0.35 },
-    { name: '청주 · 충북', lat: 36.6424, lon: 127.489, r: 0.45 },
-    { name: '천안 · 충남', lat: 36.8151, lon: 127.1139, r: 0.55 },
+    // 대한민국 주요 지역
+    { name: '서울', lat: 37.5665, lon: 126.978, r: 0.2 },
+    { name: '인천', lat: 37.4563, lon: 126.7052, r: 0.24 },
+    { name: '고양 · 파주', lat: 37.71, lon: 126.78, r: 0.26 },
+    { name: '의정부 · 경기 북부', lat: 37.82, lon: 127.12, r: 0.32 },
+    { name: '가평 · 양평', lat: 37.65, lon: 127.5, r: 0.3 },
+    { name: '성남 · 용인', lat: 37.34, lon: 127.15, r: 0.24 },
+    { name: '수원 · 화성', lat: 37.24, lon: 126.98, r: 0.26 },
+    { name: '평택 · 안성', lat: 37.0, lon: 127.12, r: 0.28 },
+    { name: '춘천 · 강원 영서', lat: 37.8813, lon: 127.7298, r: 0.45 },
+    { name: '원주 · 횡성', lat: 37.38, lon: 127.95, r: 0.4 },
+    { name: '속초 · 양양', lat: 38.18, lon: 128.58, r: 0.38 },
+    { name: '강릉 · 동해안', lat: 37.7519, lon: 128.8761, r: 0.48 },
+    { name: '대전 · 세종', lat: 36.38, lon: 127.36, r: 0.34 },
+    { name: '청주 · 충북', lat: 36.6424, lon: 127.489, r: 0.42 },
+    { name: '충주 · 제천', lat: 37.05, lon: 128.02, r: 0.42 },
+    { name: '천안 · 충남', lat: 36.75, lon: 126.95, r: 0.55 },
     { name: '전주 · 전북', lat: 35.8242, lon: 127.148, r: 0.55 },
-    { name: '광주 · 전남', lat: 35.1595, lon: 126.8526, r: 0.55 },
+    { name: '광주 · 전남', lat: 35.1595, lon: 126.8526, r: 0.52 },
+    { name: '목포 · 신안', lat: 34.81, lon: 126.39, r: 0.45 },
     { name: '여수 · 순천', lat: 34.85, lon: 127.6, r: 0.45 },
-    { name: '대구 · 경북', lat: 35.8714, lon: 128.6014, r: 0.55 },
+    { name: '안동 · 경북 북부', lat: 36.57, lon: 128.73, r: 0.5 },
+    { name: '대구 · 경북', lat: 35.8714, lon: 128.6014, r: 0.5 },
     { name: '포항 · 경주', lat: 35.95, lon: 129.3, r: 0.45 },
     { name: '부산', lat: 35.1796, lon: 129.0756, r: 0.28 },
     { name: '울산', lat: 35.5384, lon: 129.3114, r: 0.28 },
-    { name: '창원 · 경남', lat: 35.228, lon: 128.6811, r: 0.5 },
-    { name: '제주', lat: 33.38, lon: 126.55, r: 0.45 },
+    { name: '창원 · 경남', lat: 35.228, lon: 128.6811, r: 0.42 },
+    { name: '진주 · 남해안', lat: 35.02, lon: 128.2, r: 0.45 },
+    { name: '제주', lat: 33.38, lon: 126.55, r: 0.5 },
+    // 주요 해외 여행지
+    { name: '일본 도쿄', lat: 35.68, lon: 139.77, r: 0.8 },
+    { name: '일본 오사카 · 교토', lat: 34.78, lon: 135.55, r: 0.8 },
+    { name: '일본 후쿠오카', lat: 33.59, lon: 130.4, r: 0.7 },
+    { name: '일본 삿포로', lat: 43.06, lon: 141.35, r: 0.9 },
+    { name: '일본 오키나와', lat: 26.33, lon: 127.8, r: 0.8 },
+    { name: '대만', lat: 23.7, lon: 121.0, r: 2.2 },
+    { name: '홍콩 · 마카오', lat: 22.3, lon: 114.1, r: 0.7 },
+    { name: '싱가포르', lat: 1.35, lon: 103.82, r: 0.5 },
+    { name: '괌 · 사이판', lat: 14.3, lon: 145.2, r: 1.8 },
+    { name: '하와이', lat: 20.8, lon: -156.8, r: 2.5 },
   ];
 
+  const KR_REGION_SHORT = {
+    서울특별시: '서울',
+    부산광역시: '부산',
+    대구광역시: '대구',
+    인천광역시: '인천',
+    광주광역시: '광주',
+    대전광역시: '대전',
+    울산광역시: '울산',
+    세종특별자치시: '세종',
+    경기도: '경기',
+    강원특별자치도: '강원',
+    강원도: '강원',
+    충청북도: '충북',
+    충청남도: '충남',
+    전북특별자치도: '전북',
+    전라북도: '전북',
+    전라남도: '전남',
+    경상북도: '경북',
+    경상남도: '경남',
+    제주특별자치도: '제주',
+    제주도: '제주',
+  };
+
   const geocodeCache = new Map(); // "lat,lon" (2 decimals) -> place string
+  const geocodeFailedKeys = new Set();
   let lastGeocodeAt = 0;
+  let geocodeWorkerActive = false;
+
+  function gpsClusterKey(gps) {
+    return `${gps.lat.toFixed(2)},${gps.lon.toFixed(2)}`;
+  }
+
+  function shortenKrRegion(name) {
+    if (!name) return '';
+    return KR_REGION_SHORT[name.trim()] || name.trim();
+  }
 
   function approximateRegionFromGps(lat, lon) {
     let best = null;
@@ -476,69 +532,186 @@
     if (best) return best;
     if (lat >= 33 && lat <= 38.7 && lon >= 124.5 && lon <= 131.9) return '대한민국';
     if (lat >= 24 && lat <= 46 && lon >= 123 && lon <= 146) return '일본';
+    if (lat >= 18 && lat <= 54 && lon >= 73 && lon <= 135) return '중국';
+    if (lat >= 8 && lat <= 23.5 && lon >= 102 && lon <= 110) return '베트남';
+    if (lat >= 5.5 && lat <= 20.5 && lon >= 97 && lon <= 106) return '태국';
+    if (lat >= 4.5 && lat <= 21 && lon >= 116 && lon <= 127) return '필리핀';
+    if (lat >= -11 && lat <= 6 && lon >= 95 && lon <= 141) return '인도네시아';
+    if (lat >= -44 && lat <= -10 && lon >= 112 && lon <= 154) return '호주';
+    if (lat >= -47 && lat <= -34 && lon >= 166 && lon <= 179) return '뉴질랜드';
+    if (lat >= 42 && lat <= 70 && lon >= -141 && lon <= -52) return '캐나다';
     if (lat >= 24 && lat <= 50 && lon >= -125 && lon <= -66) return '미국';
-    if (lat >= 35 && lat <= 60 && lon >= -10 && lon <= 30) return '유럽';
-    return '';
+    if (lat >= 49.5 && lat <= 61 && lon >= -8.5 && lon <= 2) return '영국';
+    if (lat >= 35 && lat <= 71 && lon >= -10 && lon <= 40) return '유럽';
+    return '해외';
+  }
+
+  function formatNominatimPlace(data) {
+    const addr = data?.address || {};
+    const cc = (addr.country_code || '').toLowerCase();
+    if (cc === 'kr') {
+      const prov = shortenKrRegion(addr.province || addr.state || '');
+      const city = shortenKrRegion(addr.city || addr.town || addr.county || '');
+      const district = (addr.borough || addr.city_district || addr.suburb || addr.village || '').trim();
+      const rawParts = [prov, city, district].filter(Boolean);
+      const unique = rawParts.filter((p, idx) => idx === 0 || p !== rawParts[idx - 1]);
+      return unique.slice(0, 2).join(' ');
+    }
+    const country = (addr.country || '').trim();
+    const city = (addr.city || addr.town || addr.county || addr.state || addr.province || '').trim();
+    const district = (addr.borough || addr.suburb || addr.village || '').trim();
+    const rawParts = [country, city, district].filter(Boolean);
+    const unique = rawParts.filter((p, idx) => idx === 0 || p !== rawParts[idx - 1]);
+    return unique.slice(0, 2).join(' ');
+  }
+
+  async function applyResolvedPlaceToCluster(key, place) {
+    const updatedUserIds = [];
+    let currentUpdated = false;
+
+    for (const slide of activeSlides) {
+      if (slide.source === 'user' && slide.gps && !slide.locationResolved && gpsClusterKey(slide.gps) === key) {
+        slide.location = place;
+        slide.locationResolved = true;
+        updatedUserIds.push(slide.id);
+        if (activeSlides[currentIndex] && activeSlides[currentIndex].id === slide.id) {
+          currentUpdated = true;
+        }
+      }
+    }
+
+    for (const meta of userPhotoMeta) {
+      if (meta.gps && !meta.locationResolved && gpsClusterKey(meta.gps) === key) {
+        meta.location = place;
+        meta.locationResolved = true;
+      }
+    }
+
+    if (updatedUserIds.length) {
+      const records = [];
+      for (const id of updatedUserIds) {
+        const record = await dbGet('photos', id);
+        if (record && !record.locationResolved) {
+          record.location = place;
+          record.locationResolved = true;
+          records.push(record);
+        }
+      }
+      if (records.length) {
+        await dbPutBatch('photos', records);
+      }
+    }
+
+    if (currentUpdated && activeSlides[currentIndex]) {
+      renderCaption(activeSlides[currentIndex]);
+    }
+
+    if (
+      updatedUserIds.length &&
+      !manageModal.classList.contains('hidden') &&
+      !(manageModal.contains(document.activeElement) && document.activeElement?.tagName === 'INPUT')
+    ) {
+      renderPhotoGrid();
+    }
+  }
+
+  async function fetchPlaceNameOnline(gps) {
+    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
+      gps.lat
+    )}&lon=${encodeURIComponent(gps.lon)}&zoom=12&accept-language=ko`;
+    const res = await fetch(url, { headers: { Accept: 'application/json' } });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const place = formatNominatimPlace(data);
+    return place || null;
+  }
+
+  async function runLocationResolutionQueue(priorityGps = null) {
+    if (geocodeWorkerActive || !navigator.onLine) return;
+    geocodeWorkerActive = true;
+    try {
+      while (navigator.onLine) {
+        // Pick next unresolved GPS cluster (prioritizing active slide if requested)
+        let targetGps = null;
+        if (priorityGps) {
+          const pKey = gpsClusterKey(priorityGps);
+          if (!geocodeFailedKeys.has(pKey)) {
+            const hasUnresolved = activeSlides.some(
+              (s) => s.source === 'user' && s.gps && !s.locationResolved && gpsClusterKey(s.gps) === pKey
+            );
+            if (hasUnresolved) targetGps = priorityGps;
+          }
+          priorityGps = null;
+        }
+        if (!targetGps) {
+          const nextSlide = activeSlides.find(
+            (s) => s.source === 'user' && s.gps && !s.locationResolved && !geocodeFailedKeys.has(gpsClusterKey(s.gps))
+          );
+          if (!nextSlide) break;
+          targetGps = nextSlide.gps;
+        }
+
+        const key = gpsClusterKey(targetGps);
+        let place = geocodeCache.get(key);
+        if (place === undefined) {
+          const waitMs = Math.max(0, 1250 - (Date.now() - lastGeocodeAt));
+          if (waitMs > 0) {
+            await new Promise((r) => setTimeout(r, waitMs));
+          }
+          if (!navigator.onLine) break;
+          lastGeocodeAt = Date.now();
+          try {
+            place = await fetchPlaceNameOnline(targetGps);
+            if (place) {
+              geocodeCache.set(key, place);
+            } else {
+              geocodeFailedKeys.add(key);
+              continue;
+            }
+          } catch {
+            geocodeFailedKeys.add(key);
+            continue;
+          }
+        }
+
+        await applyResolvedPlaceToCluster(key, place);
+      }
+    } finally {
+      geocodeWorkerActive = false;
+    }
   }
 
   async function resolvePlaceNameOnline(item) {
     if (!item || !item.gps || item.locationResolved || !navigator.onLine) return;
-    const { lat, lon } = item.gps;
-    const key = `${lat.toFixed(2)},${lon.toFixed(2)}`;
-
-    let place = geocodeCache.get(key);
-    if (place === undefined) {
-      const now = Date.now();
-      if (now - lastGeocodeAt < 1200) return; // Respect Nominatim 1 req/s rate limit
-      lastGeocodeAt = now;
-      try {
-        const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
-          lat
-        )}&lon=${encodeURIComponent(lon)}&zoom=12&accept-language=ko`;
-        const res = await fetch(url, { headers: { Accept: 'application/json' } });
-        if (!res.ok) return;
-        const data = await res.json();
-        const addr = data.address || {};
-        const city =
-          addr.city || addr.town || addr.county || addr.province || addr.state || '';
-        const district =
-          addr.borough || addr.suburb || addr.city_district || addr.village || '';
-        const country = addr.country_code && addr.country_code !== 'kr' ? addr.country || '' : '';
-        const parts = [country, city, district].filter(Boolean);
-        // Deduplicate adjacent identical parts
-        place = parts.filter((p, idx) => idx === 0 || p !== parts[idx - 1]).join(' ');
-        if (!place) return;
-        geocodeCache.set(key, place);
-      } catch {
-        return;
-      }
+    const key = gpsClusterKey(item.gps);
+    const cached = geocodeCache.get(key);
+    if (cached) {
+      await applyResolvedPlaceToCluster(key, cached);
+      return;
     }
-
-    item.location = place;
-    item.locationResolved = true;
-
-    if (item.source === 'user') {
-      const record = await dbGet('photos', item.id);
-      if (record) {
-        record.location = place;
-        record.locationResolved = true;
-        await dbPut('photos', record);
-      }
-    }
-
-    if (activeSlides[currentIndex] && activeSlides[currentIndex].id === item.id) {
-      renderCaption(item);
-    }
+    runLocationResolutionQueue(item.gps).catch(() => {});
   }
 
   function formatExifDate(raw) {
     if (!raw || typeof raw !== 'string') return '';
-    const m = raw.trim().match(/^(\d{4}):(\d{2}):(\d{2})/);
+    const m = raw.trim().match(/^(\d{4})[:\-/](\d{1,2})[:\-/](\d{1,2})/);
     if (!m) return '';
     const y = Number(m[1]);
     const mo = Number(m[2]);
     const d = Number(m[3]);
-    if (y < 1900 || mo < 1 || mo > 12 || d < 1 || d > 31) return '';
+    if (y < 1900 || y > 2100 || mo < 1 || mo > 12 || d < 1 || d > 31) return '';
+    return `${y}년 ${mo}월 ${d}일`;
+  }
+
+  function extractDateFromFilename(filename) {
+    if (!filename || typeof filename !== 'string') return '';
+    // Match patterns like 20230514_152310, IMG_20230514, KakaoTalk_20230514, 2023-05-14
+    const m = filename.match(/(?:^|[^0-9])((?:19|20)\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])(?:[^0-9]|$)/);
+    if (!m) return '';
+    const y = Number(m[1]);
+    const mo = Number(m[2]);
+    const d = Number(m[3]);
+    if (y < 1950 || y > 2035) return '';
     return `${y}년 ${mo}월 ${d}일`;
   }
 
@@ -553,38 +726,41 @@
     return out;
   }
 
-  function readRational(view, offset, littleEndian) {
-    if (offset + 8 > view.byteLength) return NaN;
-    const num = view.getUint32(offset, littleEndian);
-    const den = view.getUint32(offset + 4, littleEndian);
-    return den ? num / den : NaN;
+  function readRational(view, offset, littleEndian, signed = false) {
+    if (offset < 0 || offset + 8 > view.byteLength) return NaN;
+    const num = signed ? view.getInt32(offset, littleEndian) : view.getUint32(offset, littleEndian);
+    const den = signed ? view.getInt32(offset + 4, littleEndian) : view.getUint32(offset + 4, littleEndian);
+    if (den === 0) return num === 0 ? 0 : NaN;
+    return num / den;
   }
 
-  function parseExifFromBuffer(buffer) {
-    const view = new DataView(buffer);
-    if (view.byteLength < 12 || view.getUint16(0, false) !== 0xffd8) {
-      return { date: '', gps: null };
-    }
+  function isValidGps(lat, lon) {
+    return (
+      Number.isFinite(lat) &&
+      Number.isFinite(lon) &&
+      Math.abs(lat) <= 90 &&
+      Math.abs(lon) <= 180 &&
+      (Math.abs(lat) > 0.0001 || Math.abs(lon) > 0.0001)
+    );
+  }
 
-    let offset = 2;
-    let tiffStart = -1;
+  const TIFF_TYPE_SIZES = {
+    1: 1, // BYTE
+    2: 1, // ASCII
+    3: 2, // SHORT
+    4: 4, // LONG
+    5: 8, // RATIONAL
+    6: 1, // SBYTE
+    7: 1, // UNDEFINED
+    8: 2, // SSHORT
+    9: 4, // SLONG
+    10: 8, // SRATIONAL
+    11: 4, // FLOAT
+    12: 8, // DOUBLE
+    13: 4, // IFD
+  };
 
-    while (offset + 4 <= view.byteLength) {
-      const marker = view.getUint16(offset, false);
-      offset += 2;
-      if (marker === 0xffe1) {
-        if (offset + 8 <= view.byteLength && readAscii(view, offset + 2, 4) === 'Exif') {
-          tiffStart = offset + 8;
-          break;
-        }
-      }
-      if ((marker & 0xff00) !== 0xff00) break;
-      if (marker === 0xffda || marker === 0xffd9) break;
-      const segLen = view.getUint16(offset, false);
-      if (segLen < 2) break;
-      offset += segLen;
-    }
-
+  function parseTiffExif(view, tiffStart) {
     if (tiffStart < 0 || tiffStart + 8 > view.byteLength) {
       return { date: '', gps: null };
     }
@@ -592,16 +768,19 @@
     const endianTag = view.getUint16(tiffStart, false);
     const le = endianTag === 0x4949;
     if (!le && endianTag !== 0x4d4d) return { date: '', gps: null };
+    if (view.getUint16(tiffStart + 2, le) !== 0x002a) return { date: '', gps: null };
 
     const firstIfdOffset = view.getUint32(tiffStart + 4, le);
     let exifIfdOffset = 0;
     let gpsIfdOffset = 0;
     let rawDate = '';
+    let gpsDateStamp = '';
 
     function readIfd(relOffset, onEntry) {
       const dirStart = tiffStart + relOffset;
-      if (dirStart + 2 > view.byteLength) return;
+      if (relOffset < 0 || dirStart + 2 > view.byteLength) return;
       const count = view.getUint16(dirStart, le);
+      if (count > 512) return;
       for (let i = 0; i < count; i++) {
         const entry = dirStart + 2 + i * 12;
         if (entry + 12 > view.byteLength) break;
@@ -609,7 +788,7 @@
         const type = view.getUint16(entry + 2, le);
         const valCount = view.getUint32(entry + 4, le);
         const valOffsetField = entry + 8;
-        const typeSize = type === 2 ? 1 : type === 3 ? 2 : type === 4 ? 4 : type === 5 ? 8 : 1;
+        const typeSize = TIFF_TYPE_SIZES[type] || 1;
         const byteCount = valCount * typeSize;
         const dataOffset =
           byteCount <= 4 ? valOffsetField : tiffStart + view.getUint32(valOffsetField, le);
@@ -641,23 +820,30 @@
       let latDms = null;
       let lonDms = null;
 
+      const readGpsCoordArray = (type, valCount, dataOffset) => {
+        if (type !== 5 && type !== 10) return null;
+        const signed = type === 10;
+        const n = Math.min(valCount, 3);
+        if (n < 1) return null;
+        const arr = [];
+        for (let i = 0; i < n; i++) {
+          arr.push(readRational(view, dataOffset + i * 8, le, signed));
+        }
+        while (arr.length < 3) arr.push(0);
+        return arr;
+      };
+
       readIfd(gpsIfdOffset, (tag, type, valCount, dataOffset) => {
         if (tag === 0x0001 && type === 2) {
-          latRef = readAscii(view, dataOffset, valCount).toUpperCase() || 'N';
+          latRef = readAscii(view, dataOffset, valCount).trim().toUpperCase() || 'N';
         } else if (tag === 0x0003 && type === 2) {
-          lonRef = readAscii(view, dataOffset, valCount).toUpperCase() || 'E';
-        } else if (tag === 0x0002 && type === 5 && valCount >= 3) {
-          latDms = [
-            readRational(view, dataOffset, le),
-            readRational(view, dataOffset + 8, le),
-            readRational(view, dataOffset + 16, le),
-          ];
-        } else if (tag === 0x0004 && type === 5 && valCount >= 3) {
-          lonDms = [
-            readRational(view, dataOffset, le),
-            readRational(view, dataOffset + 8, le),
-            readRational(view, dataOffset + 16, le),
-          ];
+          lonRef = readAscii(view, dataOffset, valCount).trim().toUpperCase() || 'E';
+        } else if (tag === 0x0002) {
+          latDms = readGpsCoordArray(type, valCount, dataOffset);
+        } else if (tag === 0x0004) {
+          lonDms = readGpsCoordArray(type, valCount, dataOffset);
+        } else if (tag === 0x001d && type === 2 && !gpsDateStamp) {
+          gpsDateStamp = readAscii(view, dataOffset, valCount);
         }
       });
 
@@ -669,30 +855,413 @@
       ) {
         let lat = latDms[0] + latDms[1] / 60 + latDms[2] / 3600;
         let lon = lonDms[0] + lonDms[1] / 60 + lonDms[2] / 3600;
-        if (latRef === 'S') lat = -lat;
-        if (lonRef === 'W') lon = -lon;
-        if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && (lat !== 0 || lon !== 0)) {
+        if (latRef.startsWith('S') && lat > 0) lat = -lat;
+        if (lonRef.startsWith('W') && lon > 0) lon = -lon;
+        if (isValidGps(lat, lon)) {
           gps = { lat, lon };
         }
       }
     }
 
+    return { date: formatExifDate(rawDate) || formatExifDate(gpsDateStamp), gps };
+  }
+
+  function parseXmpCoordinate(raw) {
+    if (!raw) return NaN;
+    const s = raw.trim().toUpperCase();
+    const dirMatch = s.match(/([NSEW])$/);
+    const dir = dirMatch ? dirMatch[1] : '';
+    const body = dir ? s.slice(0, -1).trim() : s;
+    const parts = body.split(',').map((p) => Number(p.trim()));
+    if (!parts.length || parts.some((n) => !Number.isFinite(n))) return NaN;
+    let val = 0;
+    if (parts.length === 1) val = parts[0];
+    else if (parts.length === 2) val = Math.abs(parts[0]) + parts[1] / 60;
+    else val = Math.abs(parts[0]) + parts[1] / 60 + parts[2] / 3600;
+    if (parts[0] < 0) val = -Math.abs(val);
+    if ((dir === 'S' || dir === 'W') && val > 0) val = -val;
+    return val;
+  }
+
+  function parseXmpText(xmp) {
+    if (!xmp || typeof xmp !== 'string') return { date: '', gps: null };
+    const grab = (tag) => {
+      const attrRe = new RegExp(`${tag}\\s*=\\s*["']([^"']+)["']`, 'i');
+      const m1 = xmp.match(attrRe);
+      if (m1) return m1[1];
+      const elRe = new RegExp(`<${tag}[^>]*>([^<]+)</${tag}>`, 'i');
+      const m2 = xmp.match(elRe);
+      return m2 ? m2[1] : '';
+    };
+
+    const latRaw = grab('exif:GPSLatitude');
+    const lonRaw = grab('exif:GPSLongitude');
+    let gps = null;
+    if (latRaw && lonRaw) {
+      const lat = parseXmpCoordinate(latRaw);
+      const lon = parseXmpCoordinate(lonRaw);
+      if (isValidGps(lat, lon)) gps = { lat, lon };
+    }
+
+    const rawDate =
+      grab('exif:DateTimeOriginal') ||
+      grab('photoshop:DateCreated') ||
+      grab('xmp:CreateDate');
     return { date: formatExifDate(rawDate), gps };
+  }
+
+  function decodeBytesUtf8(view, start, length) {
+    const end = Math.min(view.byteLength, start + length);
+    if (end <= start) return '';
+    const slice = new Uint8Array(view.buffer, view.byteOffset + start, end - start);
+    if (typeof TextDecoder !== 'undefined') {
+      return new TextDecoder('utf-8', { fatal: false }).decode(slice);
+    }
+    return readAscii(view, start, end - start);
+  }
+
+  function mergeMeta(base, extra) {
+    return {
+      date: base.date || extra.date || '',
+      gps: base.gps || extra.gps || null,
+    };
+  }
+
+  function parseJpegMeta(view) {
+    let result = { date: '', gps: null };
+    let offset = 2;
+    const len = view.byteLength;
+
+    while (offset + 2 <= len) {
+      // Skip optional 0xFF fill bytes before marker
+      if (view.getUint8(offset) !== 0xff) break;
+      while (offset < len && view.getUint8(offset) === 0xff) offset++;
+      if (offset >= len) break;
+
+      const markerByte = view.getUint8(offset);
+      offset++;
+
+      // End of headers / image
+      if (markerByte === 0xda || markerByte === 0xd9) break;
+      // Standalone markers without a length field
+      if (markerByte === 0x00 || markerByte === 0x01 || (markerByte >= 0xd0 && markerByte <= 0xd8)) {
+        continue;
+      }
+      if (offset + 2 > len) break;
+
+      const segLen = view.getUint16(offset, false);
+      if (segLen < 2) break;
+      const payloadStart = offset + 2;
+      const payloadLen = segLen - 2;
+
+      if (markerByte === 0xe1 && payloadStart + 6 <= len) {
+        const header = readAscii(view, payloadStart, 6);
+        if (header === 'Exif') {
+          result = mergeMeta(result, parseTiffExif(view, payloadStart + 6));
+        } else if (
+          payloadLen > 29 &&
+          readAscii(view, payloadStart, 29) === 'http://ns.adobe.com/xap/1.0/'
+        ) {
+          const xmp = decodeBytesUtf8(view, payloadStart + 29, payloadLen - 29);
+          result = mergeMeta(result, parseXmpText(xmp));
+        }
+        if (result.date && result.gps) break;
+      }
+
+      offset += segLen;
+    }
+
+    return result;
+  }
+
+  function readUintBE(view, offset, byteCount) {
+    if (byteCount === 0) return 0;
+    if (offset + byteCount > view.byteLength) return NaN;
+    let val = 0;
+    for (let i = 0; i < byteCount; i++) {
+      val = val * 256 + view.getUint8(offset + i);
+    }
+    return val;
+  }
+
+  function parseHeifMeta(view) {
+    let result = { date: '', gps: null };
+    const len = view.byteLength;
+
+    function walkBoxes(start, end, onBox) {
+      let pos = start;
+      while (pos + 8 <= end) {
+        let boxSize = view.getUint32(pos, false);
+        const boxType = readAscii(view, pos + 4, 4);
+        let headerSize = 8;
+        if (boxSize === 1) {
+          if (pos + 16 > end) break;
+          boxSize = readUintBE(view, pos + 8, 8);
+          headerSize = 16;
+        } else if (boxSize === 0) {
+          boxSize = end - pos;
+        }
+        if (!Number.isFinite(boxSize) || boxSize < headerSize || pos + boxSize > end) break;
+        onBox(boxType, pos + headerSize, pos + boxSize);
+        pos += boxSize;
+      }
+    }
+
+    let exifItemIds = new Set();
+    let xmpItemIds = new Set();
+    let idatStart = -1;
+    const itemLocations = new Map(); // itemId -> { constructionMethod, baseOffset, extents: [{ offset, length }] }
+
+    function parseMetaBox(metaContentStart, metaEnd) {
+      // meta is a FullBox (4-byte version + flags)
+      if (metaContentStart + 4 > metaEnd) return;
+      walkBoxes(metaContentStart + 4, metaEnd, (type, contentStart, boxEnd) => {
+        if (type === 'idat') {
+          idatStart = contentStart;
+        } else if (type === 'iinf') {
+          if (contentStart + 6 > boxEnd) return;
+          const version = view.getUint8(contentStart);
+          const countSize = version === 0 ? 2 : 4;
+          const entriesStart = contentStart + 4 + countSize;
+          walkBoxes(entriesStart, boxEnd, (subType, subStart, subEnd) => {
+            if (subType !== 'infe' || subStart + 8 > subEnd) return;
+            const infeVer = view.getUint8(subStart);
+            if (infeVer === 2 && subStart + 12 <= subEnd) {
+              const itemId = view.getUint16(subStart + 4, false);
+              const itemType = readAscii(view, subStart + 8, 4);
+              if (itemType === 'Exif') exifItemIds.add(itemId);
+              else if (itemType === 'mime') {
+                const mimeText = readAscii(view, subStart + 12, Math.min(64, subEnd - (subStart + 12)));
+                if (/rdf\+xml|xmp/i.test(mimeText)) xmpItemIds.add(itemId);
+              }
+            } else if (infeVer >= 3 && subStart + 14 <= subEnd) {
+              const itemId = view.getUint32(subStart + 4, false);
+              const itemType = readAscii(view, subStart + 10, 4);
+              if (itemType === 'Exif') exifItemIds.add(itemId);
+              else if (itemType === 'mime') {
+                const mimeText = readAscii(view, subStart + 14, Math.min(64, subEnd - (subStart + 14)));
+                if (/rdf\+xml|xmp/i.test(mimeText)) xmpItemIds.add(itemId);
+              }
+            }
+          });
+        } else if (type === 'iloc') {
+          if (contentStart + 8 > boxEnd) return;
+          const version = view.getUint8(contentStart);
+          const b1 = view.getUint8(contentStart + 4);
+          const b2 = view.getUint8(contentStart + 5);
+          const offsetSize = (b1 >> 4) & 0x0f;
+          const lengthSize = b1 & 0x0f;
+          const baseOffsetSize = (b2 >> 4) & 0x0f;
+          const indexSize = version === 1 || version === 2 ? b2 & 0x0f : 0;
+          let pos = contentStart + 6;
+          const itemCount =
+            version < 2 ? view.getUint16(pos, false) : view.getUint32(pos, false);
+          pos += version < 2 ? 2 : 4;
+
+          for (let i = 0; i < itemCount && pos < boxEnd; i++) {
+            const itemId = version < 2 ? view.getUint16(pos, false) : view.getUint32(pos, false);
+            pos += version < 2 ? 2 : 4;
+            let constructionMethod = 0;
+            if (version === 1 || version === 2) {
+              if (pos + 2 > boxEnd) break;
+              constructionMethod = view.getUint16(pos, false) & 0x0f;
+              pos += 2;
+            }
+            if (pos + 2 + baseOffsetSize + 2 > boxEnd) break;
+            pos += 2; // data_reference_index
+            const baseOffset = readUintBE(view, pos, baseOffsetSize);
+            pos += baseOffsetSize;
+            const extentCount = view.getUint16(pos, false);
+            pos += 2;
+            const extents = [];
+            for (let e = 0; e < extentCount; e++) {
+              if (pos + indexSize + offsetSize + lengthSize > boxEnd) break;
+              pos += indexSize;
+              const extOffset = readUintBE(view, pos, offsetSize);
+              pos += offsetSize;
+              const extLength = readUintBE(view, pos, lengthSize);
+              pos += lengthSize;
+              extents.push({ offset: extOffset, length: extLength });
+            }
+            itemLocations.set(itemId, { constructionMethod, baseOffset, extents });
+          }
+        }
+      });
+    }
+
+    walkBoxes(0, len, (type, contentStart, boxEnd) => {
+      if (type === 'meta') {
+        parseMetaBox(contentStart, boxEnd);
+      }
+    });
+
+    for (const id of exifItemIds) {
+      const loc = itemLocations.get(id);
+      if (!loc || !loc.extents.length) continue;
+      const ext = loc.extents[0];
+      const base = loc.constructionMethod === 1 && idatStart >= 0 ? idatStart + loc.baseOffset : loc.baseOffset;
+      const payloadStart = base + ext.offset;
+      if (payloadStart < 0 || payloadStart + 12 > len) continue;
+      // HEIF Exif item starts with 4-byte unsigned big-endian offset to TIFF header
+      const tiffRelOffset = view.getUint32(payloadStart, false);
+      const tiffStart = payloadStart + 4 + tiffRelOffset;
+      if (tiffStart + 8 <= len) {
+        result = mergeMeta(result, parseTiffExif(view, tiffStart));
+      }
+      if (!result.gps && readAscii(view, payloadStart, 4) === 'Exif') {
+        result = mergeMeta(result, parseTiffExif(view, payloadStart + 6));
+      }
+    }
+
+    for (const id of xmpItemIds) {
+      const loc = itemLocations.get(id);
+      if (!loc || !loc.extents.length) continue;
+      const ext = loc.extents[0];
+      const base = loc.constructionMethod === 1 && idatStart >= 0 ? idatStart + loc.baseOffset : loc.baseOffset;
+      const payloadStart = base + ext.offset;
+      if (payloadStart >= 0 && ext.length > 0 && payloadStart + ext.length <= len) {
+        const xmp = decodeBytesUtf8(view, payloadStart, ext.length);
+        result = mergeMeta(result, parseXmpText(xmp));
+      }
+    }
+
+    return result;
+  }
+
+  function parsePngMeta(view) {
+    let result = { date: '', gps: null };
+    let offset = 8;
+    const len = view.byteLength;
+
+    while (offset + 12 <= len) {
+      const chunkLen = view.getUint32(offset, false);
+      const chunkType = readAscii(view, offset + 4, 4);
+      const dataStart = offset + 8;
+      if (dataStart + chunkLen > len) break;
+
+      if (chunkType === 'eXIf') {
+        const hasPrefix = chunkLen >= 6 && readAscii(view, dataStart, 4) === 'Exif';
+        result = mergeMeta(result, parseTiffExif(view, hasPrefix ? dataStart + 6 : dataStart));
+      } else if ((chunkType === 'iTXt' || chunkType === 'tEXt') && chunkLen > 20) {
+        const text = decodeBytesUtf8(view, dataStart, chunkLen);
+        if (text.includes('XML:com.adobe.xmp') || text.includes('exif:GPSLatitude')) {
+          result = mergeMeta(result, parseXmpText(text));
+        }
+      }
+
+      offset += 12 + chunkLen;
+      if (chunkType === 'IEND' || (result.date && result.gps)) break;
+    }
+
+    return result;
+  }
+
+  function parseWebpMeta(view) {
+    let result = { date: '', gps: null };
+    let offset = 12;
+    const len = view.byteLength;
+
+    while (offset + 8 <= len) {
+      const fourCC = readAscii(view, offset, 4);
+      const chunkSize = view.getUint32(offset + 4, true);
+      const dataStart = offset + 8;
+      if (dataStart + chunkSize > len) break;
+
+      if (fourCC === 'EXIF') {
+        const hasPrefix = chunkSize >= 6 && readAscii(view, dataStart, 4) === 'Exif';
+        result = mergeMeta(result, parseTiffExif(view, hasPrefix ? dataStart + 6 : dataStart));
+      } else if (fourCC === 'XMP ') {
+        const xmp = decodeBytesUtf8(view, dataStart, chunkSize);
+        result = mergeMeta(result, parseXmpText(xmp));
+      }
+
+      offset += 8 + chunkSize + (chunkSize & 1);
+      if (result.date && result.gps) break;
+    }
+
+    return result;
+  }
+
+  function scanExifFallback(view) {
+    let result = { date: '', gps: null };
+    const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+    const limit = bytes.length - 14;
+    for (let i = 0; i < limit; i++) {
+      if (
+        bytes[i] === 0x45 && // E
+        bytes[i + 1] === 0x78 && // x
+        bytes[i + 2] === 0x69 && // i
+        bytes[i + 3] === 0x66 && // f
+        bytes[i + 4] === 0x00 &&
+        bytes[i + 5] === 0x00
+      ) {
+        const parsed = parseTiffExif(view, i + 6);
+        result = mergeMeta(result, parsed);
+        if (result.gps) return result;
+      }
+    }
+    return result;
+  }
+
+  function parseExifFromBuffer(buffer) {
+    const view = new DataView(buffer);
+    if (view.byteLength < 12) {
+      return { date: '', gps: null };
+    }
+
+    let result = { date: '', gps: null };
+    const magic2 = view.getUint16(0, false);
+
+    if (magic2 === 0xffd8) {
+      // JPEG
+      result = parseJpegMeta(view);
+    } else if (readAscii(view, 4, 4) === 'ftyp') {
+      // HEIC / HEIF / AVIF (ISO BMFF)
+      result = parseHeifMeta(view);
+    } else if (
+      view.getUint32(0, false) === 0x89504e47 &&
+      view.getUint32(4, false) === 0x0d0a1a0a
+    ) {
+      // PNG
+      result = parsePngMeta(view);
+    } else if (
+      readAscii(view, 0, 4) === 'RIFF' &&
+      readAscii(view, 8, 4) === 'WEBP'
+    ) {
+      // WebP
+      result = parseWebpMeta(view);
+    } else if (magic2 === 0x4949 || magic2 === 0x4d4d) {
+      // Raw TIFF
+      result = parseTiffExif(view, 0);
+    }
+
+    if (!result.gps) {
+      result = mergeMeta(result, scanExifFallback(view));
+    }
+
+    return result;
   }
 
   async function extractExifMeta(file) {
     try {
-      const head = file.slice(0, 128 * 1024);
-      const buffer = await head.arrayBuffer();
+      // Read full file for normal photos (<= 50MB) so EXIF/XMP at any offset (e.g. WebP, HEIC, large JPEG) is never truncated
+      const maxFullRead = 50 * 1024 * 1024;
+      const source = file.size <= maxFullRead ? file : file.slice(0, 2 * 1024 * 1024);
+      const buffer = await source.arrayBuffer();
       const parsed = parseExifFromBuffer(buffer);
+      const date = parsed.date || extractDateFromFilename(file.name);
       const location = parsed.gps ? approximateRegionFromGps(parsed.gps.lat, parsed.gps.lon) : '';
       return {
-        date: parsed.date,
+        date,
         gps: parsed.gps,
         location,
       };
     } catch {
-      return { date: '', gps: null, location: '' };
+      return {
+        date: extractDateFromFilename(file?.name),
+        gps: null,
+        location: '',
+      };
     }
   }
 
@@ -744,9 +1313,16 @@
     let wasEmpty = activeSlides.length === 0;
     const total = files.length;
     let processed = 0;
+    let dateCount = 0;
+    let gpsCount = 0;
     let batch = [];
     let quotaHit = false;
+    let uploadError = false;
 
+    if (modalUploadResult) {
+      modalUploadResult.classList.add('hidden');
+      modalUploadResult.classList.remove('is-warn');
+    }
     updateUploadProgressUI(0, total, true);
 
     try {
@@ -756,6 +1332,8 @@
           extractExifMeta(file),
           processImageForStorage(file),
         ]);
+        if (exifMeta.date) dateCount++;
+        if (exifMeta.gps) gpsCount++;
         const uid =
           typeof crypto !== 'undefined' && crypto.randomUUID
             ? crypto.randomUUID().slice(0, 8)
@@ -815,24 +1393,52 @@
         resetSlideTimer();
       }
 
+      if (gpsCount > 0) {
+        runLocationResolutionQueue().catch(() => {});
+      }
+
       if (quotaHit) {
         alert(
           `브라우저 저장 공간이 부족하여 ${processed.toLocaleString()}장까지만 저장되었습니다.\n불필요한 사진을 삭제하거나 폴더 사진(manifest) 방식을 이용해 주세요.`
         );
-      } else if (skippedDupes > 0) {
-        uploadToastText.textContent = `${processed.toLocaleString()}장 추가 완료 (중복 ${skippedDupes.toLocaleString()}장 제외)`;
-        uploadToastBar.style.width = '100%';
-        uploadToast.classList.remove('hidden');
-        setTimeout(() => {
-          if (!isUploading) uploadToast.classList.add('hidden');
-        }, 3000);
       }
     } catch (err) {
+      uploadError = true;
       console.error('Upload failed:', err);
       alert('사진을 저장하는 중 오류가 발생했습니다.');
     } finally {
       isUploading = false;
       updateUploadProgressUI(0, 0, false);
+    }
+
+    if (!uploadError && !quotaHit && processed > 0) {
+      const dupePart = skippedDupes > 0 ? ` (중복 ${skippedDupes.toLocaleString()}장 제외)` : '';
+      let summaryText = `${processed.toLocaleString()}장 추가 완료${dupePart} · 촬영일 ${dateCount.toLocaleString()}장, 위치 ${gpsCount.toLocaleString()}장 자동 인식`;
+      let warn = false;
+      if (gpsCount === 0) {
+        warn = true;
+        const isAndroid = /Android/i.test(navigator.userAgent || '');
+        const tip = isAndroid
+          ? '안드로이드 기본 사진 선택기나 카카오톡 일반전송 사진은 GPS가 제거될 수 있습니다. 파일 선택 시 "파일 / 내 파일"에서 원본을 선택하거나, 아래 "날짜 · 장소 그룹"에서 장소를 일괄 입력해 주세요.'
+          : '사진 파일에 GPS 위치 정보가 포함되지 않아 "장소 미상"으로 표시됩니다. (카카오톡 일반전송·메신저 저장 사진이나 위치 꺼짐 촬영 사진은 GPS가 없으며, 아래 "날짜 · 장소 그룹"에서 장소를 일괄 입력할 수 있습니다.)';
+        summaryText = `${processed.toLocaleString()}장 추가 완료${dupePart} · 촬영일 ${dateCount.toLocaleString()}장 인식, 위치 정보 없음. ${tip}`;
+      }
+
+      if (modalUploadResult) {
+        modalUploadResult.textContent = summaryText;
+        modalUploadResult.classList.toggle('is-warn', warn);
+        modalUploadResult.classList.remove('hidden');
+      }
+
+      uploadToastText.textContent =
+        gpsCount > 0
+          ? `${processed.toLocaleString()}장 추가 완료${dupePart} (위치 ${gpsCount.toLocaleString()}장 인식)`
+          : `${processed.toLocaleString()}장 추가 완료${dupePart} (위치 정보 없음)`;
+      uploadToastBar.style.width = '100%';
+      uploadToast.classList.remove('hidden');
+      setTimeout(() => {
+        if (!isUploading) uploadToast.classList.add('hidden');
+      }, 4000);
     }
   }
 
@@ -2376,6 +2982,16 @@
         openModal('photosTab');
       }
     });
+    // Android Photo Picker (triggered by accept="image/*") strips EXIF GPS for privacy.
+    // Removing `accept` on Android opens the system file chooser so original GPS metadata is preserved.
+    if (/Android/i.test(navigator.userAgent || '')) {
+      photoFileInput.removeAttribute('accept');
+    }
+
+    window.addEventListener('online', () => {
+      geocodeFailedKeys.clear();
+      runLocationResolutionQueue().catch(() => {});
+    });
   }
 
   // --- Bootstrap ---
@@ -2389,6 +3005,7 @@
       showSlide(0);
       startPlayback();
     }
+    runLocationResolutionQueue().catch(() => {});
     wakeControls();
   }
 

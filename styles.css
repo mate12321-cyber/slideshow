@@ -756,6 +756,23 @@ body {
   color: var(--accent);
 }
 
+.modal-upload-result {
+  margin: 12px 0 0;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.modal-upload-result.is-warn {
+  background: rgba(201, 169, 110, 0.1);
+  border-color: rgba(201, 169, 110, 0.35);
+  color: var(--text);
+}
+
 .upload-toast {
   position: fixed;
   top: 24px;
