@@ -1966,6 +1966,7 @@
 
     function updateFullscreenUI() {
       const isFs = Boolean(getFullscreenElement());
+      stage.classList.toggle('is-fullscreen', isFs);
       fsEnterIcon.classList.toggle('hidden', isFs);
       fsExitIcon.classList.toggle('hidden', !isFs);
       fullscreenLabel.textContent = isFs ? '창 모드' : '전체 화면';
@@ -2334,6 +2335,15 @@
       },
       { passive: true }
     );
+
+    const syncViewportHeight = () => {
+      const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+      document.documentElement.style.setProperty('--app-height', `${Math.round(h)}px`);
+    };
+    syncViewportHeight();
+    window.addEventListener('resize', syncViewportHeight, { passive: true });
+    window.visualViewport?.addEventListener('resize', syncViewportHeight, { passive: true });
+    window.visualViewport?.addEventListener('scroll', syncViewportHeight, { passive: true });
 
     ['mousemove', 'mousedown', 'touchstart', 'keydown'].forEach((evt) => {
       window.addEventListener(evt, wakeControls, { passive: true });
