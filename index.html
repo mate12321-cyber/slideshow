@@ -16,13 +16,15 @@
     <div id="bgLayerA" class="bg-layer active"></div>
     <div id="bgLayerB" class="bg-layer"></div>
 
-    <!-- Foreground photo layer (double-buffered for smooth crossfade) -->
+    <!-- Foreground photo/video layer (double-buffered for smooth crossfade) -->
     <div class="photo-viewport">
       <figure id="slideA" class="slide active">
         <img id="imgA" alt="" draggable="false" />
+        <video id="videoA" class="hidden" playsinline webkit-playsinline preload="auto"></video>
       </figure>
       <figure id="slideB" class="slide">
         <img id="imgB" alt="" draggable="false" />
+        <video id="videoB" class="hidden" playsinline webkit-playsinline preload="auto"></video>
       </figure>
     </div>
 
@@ -154,12 +156,12 @@
         <!-- Tab 1: Photos -->
         <section id="photosTab" class="tab-panel active">
           <div class="upload-zone" id="modalUploadZone">
-            <input id="photoFileInput" type="file" accept="image/*,.heic,.heif" multiple hidden />
-            <input id="photoFolderInput" type="file" accept="image/*,.heic,.heif" webkitdirectory directory multiple hidden />
-            <p class="upload-title">여기로 사진이나 폴더를 끌어다 놓거나 버튼을 눌러 여러 장을 한꺼번에 추가하세요</p>
-            <p class="upload-hint">추가한 사진은 자동 최적화되어 이 브라우저에 저장되며, 1,000장 이상도 안정적으로 재생됩니다.</p>
+            <input id="photoFileInput" type="file" accept="image/*,video/*,.heic,.heif,.mov,.mp4,.webm,.m4v" multiple hidden />
+            <input id="photoFolderInput" type="file" accept="image/*,video/*,.heic,.heif,.mov,.mp4,.webm,.m4v" webkitdirectory directory multiple hidden />
+            <p class="upload-title">여기로 사진·동영상이나 폴더를 끌어다 놓거나 버튼을 눌러 한꺼번에 추가하세요</p>
+            <p class="upload-hint">사진은 자동 최적화되며 동영상은 원래 재생 시간만큼 그대로 재생됩니다.</p>
             <div class="upload-actions">
-              <button id="selectPhotosBtn" class="btn btn-primary" type="button">사진 여러 장 선택</button>
+              <button id="selectPhotosBtn" class="btn btn-primary" type="button">사진 · 동영상 선택</button>
               <button id="selectFolderBtn" class="btn btn-ghost" type="button">폴더 통째로 선택</button>
             </div>
             <div id="modalUploadProgress" class="modal-upload-progress hidden">

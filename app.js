@@ -10,6 +10,7 @@
   const SLIDE_URL_CACHE_LIMIT = 10;
   const UPLOAD_BATCH_SIZE = 15;
   const IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif|avif|bmp|heic|heif)$/i;
+  const VIDEO_EXT_RE = /\.(mp4|mov|m4v|webm|ogv|mkv|3gp|avi)$/i;
 
   const manifestConfig = window.MEMORIAL_CONFIG || {};
   const manifestPhotos = Array.isArray(window.MEMORIAL_PHOTOS) ? window.MEMORIAL_PHOTOS : [];
@@ -171,6 +172,7 @@
 
   // Bounded LRU cache for slideshow ObjectURLs so we never keep 1000+ URLs alive
   const slideUrlCache = new Map(); // id -> objectUrl
+  const slideThumbUrlCache = new Map(); // id -> poster thumb objectUrl (for videos)
   let gridThumbUrls = []; // ObjectURLs only for the currently visible modal page
 
   let customBgmUrl = null;
@@ -208,6 +210,8 @@
             id: v.id,
             name: v.name || '',
             fileKey: v.fileKey || '',
+            mediaType: v.mediaType || 'image',
+            duration: Number(v.duration) || 0,
             date: v.date || '',
             location: v.location || '',
             gps: v.gps || null,
@@ -375,11 +379,32 @@
     }
   }
 
-  // --- Image Processing ---
+  // --- Image & Video Processing ---
   function isImageFile(file) {
     if (!file) return false;
     if (file.type && file.type.startsWith('image/')) return true;
     return IMAGE_EXT_RE.test(file.name || '');
+  }
+
+  function isVideoFile(file) {
+    if (!file) return false;
+    if (file.type && file.type.startsWith('video/')) return true;
+    return VIDEO_EXT_RE.test(file.name || '');
+  }
+
+  function isMediaFile(file) {
+    return isImageFile(file) || isVideoFile(file);
+  }
+
+  function formatDurationLabel(seconds) {
+    const total = Math.max(0, Math.round(Number(seconds) || 0));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    if (h > 0) {
+      return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+    return `${m}:${String(s).padStart(2, '0')}`;
   }
 
   function drawScaledToBlob(source, srcWidth, srcHeight, maxDim, quality) {
@@ -436,6 +461,195 @@
       };
       img.src = url;
     });
+  }
+
+  function createVideoFallbackThumb() {
+    return new Promise((resolve) => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = 320;
+        canvas.height = 180;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#18181d';
+        ctx.fillRect(0, 0, 320, 180);
+        ctx.fillStyle = 'rgba(201, 169, 110, 0.85)';
+        ctx.beginPath();
+        ctx.moveTo(142, 66);
+        ctx.lineTo(142, 114);
+        ctx.lineTo(186, 90);
+        ctx.closePath();
+        ctx.fill();
+        canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.75);
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
+  function processVideoForStorage(file) {
+    return new Promise((resolve) => {
+      const url = URL.createObjectURL(file);
+      const vid = document.createElement('video');
+      vid.muted = true;
+      vid.playsInline = true;
+      vid.preload = 'metadata';
+
+      let settled = false;
+      const finish = async (duration, thumbBlob) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        vid.onloadedmetadata = null;
+        vid.onseeked = null;
+        vid.onerror = null;
+        vid.removeAttribute('src');
+        vid.load();
+        URL.revokeObjectURL(url);
+        const finalThumb = thumbBlob || (await createVideoFallbackThumb());
+        resolve({
+          blob: file,
+          thumbBlob: finalThumb,
+          duration: Number.isFinite(duration) && duration > 0 ? duration : 0,
+        });
+      };
+
+      const timer = setTimeout(() => {
+        finish(vid.duration, null);
+      }, 6000);
+
+      vid.onloadedmetadata = () => {
+        const dur = Number.isFinite(vid.duration) ? vid.duration : 0;
+        if (dur > 0.2) {
+          try {
+            vid.currentTime = Math.min(0.5, dur * 0.15);
+            return;
+          } catch {
+            // Fall through
+          }
+        }
+        if (vid.videoWidth > 0 && vid.videoHeight > 0) {
+          drawScaledToBlob(vid, vid.videoWidth, vid.videoHeight, 320, 0.75)
+            .then((tb) => finish(dur, tb))
+            .catch(() => finish(dur, null));
+        } else {
+          finish(dur, null);
+        }
+      };
+
+      vid.onseeked = () => {
+        const dur = Number.isFinite(vid.duration) ? vid.duration : 0;
+        if (vid.videoWidth > 0 && vid.videoHeight > 0) {
+          drawScaledToBlob(vid, vid.videoWidth, vid.videoHeight, 320, 0.75)
+            .then((tb) => finish(dur, tb))
+            .catch(() => finish(dur, null));
+        } else {
+          finish(dur, null);
+        }
+      };
+
+      vid.onerror = () => finish(0, null);
+      vid.src = url;
+    });
+  }
+
+  function parseVideoContainerMeta(buffer) {
+    const view = new DataView(buffer);
+    const bytes = new Uint8Array(buffer);
+    const len = bytes.length;
+    let date = '';
+    let gps = null;
+
+    for (let i = 4; i + 16 < len; i++) {
+      // 'mvhd' box: [size(4)][mvhd][ver(1)][flags(3)][creation_time(4 or 8)]
+      if (
+        !date &&
+        bytes[i] === 0x6d &&
+        bytes[i + 1] === 0x76 &&
+        bytes[i + 2] === 0x68 &&
+        bytes[i + 3] === 0x64
+      ) {
+        const ver = bytes[i + 4];
+        let macSec = 0;
+        if (ver === 0 && i + 12 <= len) {
+          macSec = view.getUint32(i + 8, false);
+        } else if (ver === 1 && i + 16 <= len) {
+          macSec = view.getUint32(i + 8, false) * 4294967296 + view.getUint32(i + 12, false);
+        }
+        // Mac epoch (1904-01-01) -> Unix epoch (1970-01-01) offset: 2082844800s
+        const unixSec = macSec - 2082844800;
+        if (unixSec > 0 && unixSec < 4102444800) {
+          const d = new Date(unixSec * 1000);
+          const y = d.getFullYear();
+          const mo = d.getMonth() + 1;
+          const day = d.getDate();
+          if (y >= 1990 && y <= 2100) {
+            date = `${y}년 ${mo}월 ${day}일`;
+          }
+        }
+      }
+
+      // QuickTime '©xyz' GPS atom: [size(4)][0xA9 'x' 'y' 'z'][strLen(2)][lang(2)][ISO6709]
+      if (
+        !gps &&
+        bytes[i] === 0xa9 &&
+        bytes[i + 1] === 0x78 &&
+        bytes[i + 2] === 0x79 &&
+        bytes[i + 3] === 0x7a &&
+        i + 8 < len
+      ) {
+        const strLen = view.getUint16(i + 4, false);
+        const start = i + 8;
+        if (strLen > 4 && strLen < 80 && start + strLen <= len) {
+          let iso = '';
+          for (let k = start; k < start + strLen; k++) {
+            iso += String.fromCharCode(bytes[k]);
+          }
+          const m = iso.match(/([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)/);
+          if (m) {
+            const lat = Number(m[1]);
+            const lon = Number(m[2]);
+            if (isValidGps(lat, lon)) {
+              gps = { lat, lon };
+            }
+          }
+        }
+      }
+
+      if (date && gps) break;
+    }
+
+    return { date, gps };
+  }
+
+  async function extractVideoMeta(file) {
+    try {
+      const chunk = 512 * 1024;
+      let parsed = { date: '', gps: null };
+      if (file.size <= chunk * 2) {
+        const buf = await file.arrayBuffer();
+        parsed = parseVideoContainerMeta(buf);
+      } else {
+        const [headBuf, tailBuf] = await Promise.all([
+          file.slice(0, chunk).arrayBuffer(),
+          file.slice(file.size - chunk, file.size).arrayBuffer(),
+        ]);
+        const headMeta = parseVideoContainerMeta(headBuf);
+        const tailMeta = parseVideoContainerMeta(tailBuf);
+        parsed = {
+          date: headMeta.date || tailMeta.date || '',
+          gps: headMeta.gps || tailMeta.gps || null,
+        };
+      }
+      const date = parsed.date || extractDateFromFilename(file.name);
+      const location = parsed.gps ? approximateRegionFromGps(parsed.gps.lat, parsed.gps.lon) : '';
+      return { date, gps: parsed.gps, location };
+    } catch {
+      return {
+        date: extractDateFromFilename(file?.name),
+        gps: null,
+        location: '',
+      };
+    }
   }
 
   // --- EXIF & Location Helpers ---
@@ -1283,14 +1497,14 @@
   }
 
   async function addPhotoFiles(fileList) {
-    const rawFiles = Array.from(fileList).filter(isImageFile);
+    const rawFiles = Array.from(fileList).filter(isMediaFile);
     if (!rawFiles.length) return;
     if (isUploading) {
-      alert('현재 사진 업로드가 진행 중입니다. 완료 후 다시 추가해 주세요.');
+      alert('현재 미디어 업로드가 진행 중입니다. 완료 후 다시 추가해 주세요.');
       return;
     }
 
-    // Deduplicate against already stored photos and within this upload batch
+    // Deduplicate against already stored media and within this upload batch
     const existingKeys = new Set(userPhotoMeta.map((m) => m.fileKey).filter(Boolean));
     const files = [];
     let skippedDupes = 0;
@@ -1305,7 +1519,7 @@
     }
 
     if (!files.length) {
-      alert(`선택한 ${skippedDupes.toLocaleString()}장은 이미 등록된 사진입니다.`);
+      alert(`선택한 ${skippedDupes.toLocaleString()}개 파일은 이미 등록되어 있습니다.`);
       return;
     }
 
@@ -1313,6 +1527,8 @@
     let wasEmpty = activeSlides.length === 0;
     const total = files.length;
     let processed = 0;
+    let photoCount = 0;
+    let videoCount = 0;
     let dateCount = 0;
     let gpsCount = 0;
     let batch = [];
@@ -1328,10 +1544,13 @@
     try {
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
-        const [exifMeta, { blob, thumbBlob }] = await Promise.all([
-          extractExifMeta(file),
-          processImageForStorage(file),
+        const isVideo = isVideoFile(file);
+        const [exifMeta, mediaResult] = await Promise.all([
+          isVideo ? extractVideoMeta(file) : extractExifMeta(file),
+          isVideo ? processVideoForStorage(file) : processImageForStorage(file),
         ]);
+        if (isVideo) videoCount++;
+        else photoCount++;
         if (exifMeta.date) dateCount++;
         if (exifMeta.gps) gpsCount++;
         const uid =
@@ -1339,13 +1558,15 @@
             ? crypto.randomUUID().slice(0, 8)
             : Math.random().toString(36).slice(2, 10);
         const id = `user_${Date.now()}_${i}_${uid}`;
-        const baseName = (file.name || 'photo').replace(/\.[^.]+$/, '');
+        const baseName = (file.name || 'media').replace(/\.[^.]+$/, '');
 
         batch.push({
           id,
           fileKey: `${file.name}_${file.size}`,
-          blob,
-          thumbBlob,
+          mediaType: isVideo ? 'video' : 'image',
+          duration: isVideo ? (mediaResult.duration || 0) : 0,
+          blob: mediaResult.blob,
+          thumbBlob: mediaResult.thumbBlob,
           name: baseName,
           date: exifMeta.date || '',
           location: exifMeta.location || '',
@@ -1356,7 +1577,7 @@
         });
 
         processed++;
-        if (batch.length >= UPLOAD_BATCH_SIZE || i === files.length - 1) {
+        if (batch.length >= UPLOAD_BATCH_SIZE || isVideo || i === files.length - 1) {
           try {
             await dbPutBatch('photos', batch);
           } catch (err) {
@@ -1369,7 +1590,7 @@
           batch = [];
           updateUploadProgressUI(processed, total, true);
 
-          // Start showing photos right away after the first batch if stage was empty
+          // Start showing slides right away after the first batch if stage was empty
           if (wasEmpty) {
             await reloadPhotos({ preserveCurrentSlide: true });
             if (activeSlides.length > 0) {
@@ -1390,7 +1611,10 @@
         showSlide(0);
         startPlayback();
       } else if (isPlaying && activeSlides.length > 1 && !slideTimer) {
-        resetSlideTimer();
+        const curItem = activeSlides[currentIndex];
+        if (!curItem || curItem.mediaType !== 'video') {
+          resetSlideTimer();
+        }
       }
 
       if (gpsCount > 0) {
@@ -1399,29 +1623,35 @@
 
       if (quotaHit) {
         alert(
-          `브라우저 저장 공간이 부족하여 ${processed.toLocaleString()}장까지만 저장되었습니다.\n불필요한 사진을 삭제하거나 폴더 사진(manifest) 방식을 이용해 주세요.`
+          `브라우저 저장 공간이 부족하여 ${processed.toLocaleString()}개까지만 저장되었습니다.\n불필요한 항목을 삭제하거나 폴더(manifest) 방식을 이용해 주세요.`
         );
       }
     } catch (err) {
       uploadError = true;
       console.error('Upload failed:', err);
-      alert('사진을 저장하는 중 오류가 발생했습니다.');
+      alert('미디어를 저장하는 중 오류가 발생했습니다.');
     } finally {
       isUploading = false;
       updateUploadProgressUI(0, 0, false);
     }
 
     if (!uploadError && !quotaHit && processed > 0) {
-      const dupePart = skippedDupes > 0 ? ` (중복 ${skippedDupes.toLocaleString()}장 제외)` : '';
-      let summaryText = `${processed.toLocaleString()}장 추가 완료${dupePart} · 촬영일 ${dateCount.toLocaleString()}장, 위치 ${gpsCount.toLocaleString()}장 자동 인식`;
+      const dupePart = skippedDupes > 0 ? ` (중복 ${skippedDupes.toLocaleString()}개 제외)` : '';
+      const countLabel =
+        videoCount > 0 && photoCount > 0
+          ? `사진 ${photoCount.toLocaleString()}장 · 동영상 ${videoCount.toLocaleString()}개`
+          : videoCount > 0
+          ? `동영상 ${videoCount.toLocaleString()}개`
+          : `${photoCount.toLocaleString()}장`;
+      let summaryText = `${countLabel} 추가 완료${dupePart} · 촬영일 ${dateCount.toLocaleString()}개, 위치 ${gpsCount.toLocaleString()}개 자동 인식`;
       let warn = false;
-      if (gpsCount === 0) {
+      if (gpsCount === 0 && photoCount > 0) {
         warn = true;
         const isAndroid = /Android/i.test(navigator.userAgent || '');
         const tip = isAndroid
           ? '안드로이드 기본 사진 선택기나 카카오톡 일반전송 사진은 GPS가 제거될 수 있습니다. 파일 선택 시 "파일 / 내 파일"에서 원본을 선택하거나, 아래 "날짜 · 장소 그룹"에서 장소를 일괄 입력해 주세요.'
-          : '사진 파일에 GPS 위치 정보가 포함되지 않아 "장소 미상"으로 표시됩니다. (카카오톡 일반전송·메신저 저장 사진이나 위치 꺼짐 촬영 사진은 GPS가 없으며, 아래 "날짜 · 장소 그룹"에서 장소를 일괄 입력할 수 있습니다.)';
-        summaryText = `${processed.toLocaleString()}장 추가 완료${dupePart} · 촬영일 ${dateCount.toLocaleString()}장 인식, 위치 정보 없음. ${tip}`;
+          : '파일에 GPS 위치 정보가 포함되지 않아 "장소 미상"으로 표시됩니다. (카카오톡 일반전송·메신저 저장 사진이나 위치 꺼짐 촬영 사진은 GPS가 없으며, 아래 "날짜 · 장소 그룹"에서 장소를 일괄 입력할 수 있습니다.)';
+        summaryText = `${countLabel} 추가 완료${dupePart} · 촬영일 ${dateCount.toLocaleString()}개 인식, 위치 정보 없음. ${tip}`;
       }
 
       if (modalUploadResult) {
@@ -1432,8 +1662,8 @@
 
       uploadToastText.textContent =
         gpsCount > 0
-          ? `${processed.toLocaleString()}장 추가 완료${dupePart} (위치 ${gpsCount.toLocaleString()}장 인식)`
-          : `${processed.toLocaleString()}장 추가 완료${dupePart} (위치 정보 없음)`;
+          ? `${countLabel} 추가 완료${dupePart} (위치 ${gpsCount.toLocaleString()}개 인식)`
+          : `${countLabel} 추가 완료${dupePart}`;
       uploadToastBar.style.width = '100%';
       uploadToast.classList.remove('hidden');
       setTimeout(() => {
@@ -1491,7 +1721,7 @@
   // --- Slideshow URL Cache (bounded) ---
   function isUrlInUseOnStage(url) {
     if (!url) return false;
-    if (imgA.src === url || imgB.src === url) return true;
+    if (imgA.src === url || imgB.src === url || videoA.src === url || videoB.src === url) return true;
     const bgA = bgLayerA.style.backgroundImage || '';
     const bgB = bgLayerB.style.backgroundImage || '';
     return bgA.includes(url) || bgB.includes(url);
@@ -1513,6 +1743,12 @@
       if (!isUrlInUseOnStage(url)) {
         URL.revokeObjectURL(url);
         slideUrlCache.delete(id);
+      }
+    }
+    for (const [id, url] of slideThumbUrlCache.entries()) {
+      if (!isUrlInUseOnStage(url)) {
+        URL.revokeObjectURL(url);
+        slideThumbUrlCache.delete(id);
       }
     }
   }
@@ -1537,6 +1773,20 @@
     return url;
   }
 
+  async function resolveSlideThumbSrc(item) {
+    if (!item) return null;
+    if (item.source === 'static') return item.src;
+    if (slideThumbUrlCache.has(item.id)) {
+      return slideThumbUrlCache.get(item.id);
+    }
+    const record = await dbGet('photos', item.id);
+    const tb = record && record.thumbBlob;
+    if (!tb) return null;
+    const url = URL.createObjectURL(tb);
+    slideThumbUrlCache.set(item.id, url);
+    return url;
+  }
+
   function preloadAndDecode(src) {
     return new Promise((resolve) => {
       if (!src) {
@@ -1555,6 +1805,36 @@
         resolve(true);
       };
       probe.onerror = () => resolve(false);
+      probe.src = src;
+    });
+  }
+
+  function preloadVideo(src) {
+    return new Promise((resolve) => {
+      if (!src) {
+        resolve(false);
+        return;
+      }
+      const probe = document.createElement('video');
+      probe.preload = 'metadata';
+      probe.muted = true;
+      probe.playsInline = true;
+      let done = false;
+      const finish = (ok) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        probe.onloadedmetadata = null;
+        probe.oncanplay = null;
+        probe.onerror = null;
+        probe.removeAttribute('src');
+        probe.load();
+        resolve(ok);
+      };
+      const timer = setTimeout(() => finish(true), 5000);
+      probe.onloadedmetadata = () => finish(true);
+      probe.oncanplay = () => finish(true);
+      probe.onerror = () => finish(false);
       probe.src = src;
     });
   }
@@ -1584,9 +1864,12 @@
       .map((item, idx) => {
         const id = item.id || `static_${idx}_${item.src}`;
         const override = (settings.staticMetaOverrides && settings.staticMetaOverrides[id]) || {};
+        const isVid = item.mediaType === 'video' || VIDEO_EXT_RE.test(item.src || '');
         return {
           id,
           source: 'static',
+          mediaType: isVid ? 'video' : 'image',
+          duration: Number(item.duration) || 0,
           src: item.src,
           date: override.date !== undefined ? override.date : (item.date || ''),
           location: override.location !== undefined ? override.location : (item.location || ''),
@@ -1600,6 +1883,8 @@
     const userItems = userPhotoMeta.map((item) => ({
       id: item.id,
       source: 'user',
+      mediaType: item.mediaType || 'image',
+      duration: Number(item.duration) || 0,
       src: '',
       name: item.name || '',
       date: item.date || '',
@@ -1641,6 +1926,23 @@
     updateCounter();
   }
 
+  function stopSlideVideo(videoEl) {
+    if (!videoEl) return;
+    videoEl.onended = null;
+    videoEl.onerror = null;
+    videoEl.pause();
+    videoEl.removeAttribute('src');
+    videoEl.load();
+    videoEl.classList.add('hidden');
+  }
+
+  function getActiveVideo() {
+    const item = activeSlides[currentIndex];
+    if (!item || item.mediaType !== 'video') return null;
+    const vid = activeBuffer === 'A' ? videoA : videoB;
+    return vid && !vid.classList.contains('hidden') ? vid : null;
+  }
+
   function updateEmptyState() {
     const isEmpty = activeSlides.length === 0;
     emptyState.classList.toggle('hidden', !isEmpty);
@@ -1648,6 +1950,8 @@
     if (isEmpty) {
       imgA.removeAttribute('src');
       imgB.removeAttribute('src');
+      stopSlideVideo(videoA);
+      stopSlideVideo(videoB);
       bgLayerA.style.backgroundImage = '';
       bgLayerB.style.backgroundImage = '';
       progressBar.style.width = '0%';
@@ -1681,24 +1985,28 @@
   // --- Slideshow Engine ---
   async function showSlide(index, attempt = 0) {
     if (activeSlides.length === 0) return;
-    if (attempt >= activeSlides.length) return; // All images failed to load
+    if (attempt >= activeSlides.length) return; // All items failed to load
 
     const reqId = ++slideRequestId;
     const targetIndex = ((index % activeSlides.length) + activeSlides.length) % activeSlides.length;
     const item = activeSlides[targetIndex];
+    const isVideo = item.mediaType === 'video';
 
     const src = await resolveSlideSrc(item);
     if (reqId !== slideRequestId) return;
 
-    const loaded = await preloadAndDecode(src);
+    const loaded = isVideo ? await preloadVideo(src) : await preloadAndDecode(src);
     if (reqId !== slideRequestId) return;
 
     if (!loaded) {
-      // Skip broken/unsupported image instead of showing a black screen
-      console.warn('Skipping unreadable image:', item.id);
+      // Skip broken/unsupported media instead of showing a black screen
+      console.warn('Skipping unreadable media:', item.id);
       showSlide(targetIndex + 1, attempt + 1);
       return;
     }
+
+    const posterUrl = isVideo ? await resolveSlideThumbSrc(item) : null;
+    if (reqId !== slideRequestId) return;
 
     currentIndex = targetIndex;
 
@@ -1706,12 +2014,50 @@
     const nextSlide = nextBuffer === 'A' ? slideA : slideB;
     const prevSlide = activeBuffer === 'A' ? slideB : slideA;
     const nextImg = nextBuffer === 'A' ? imgA : imgB;
+    const nextVideo = nextBuffer === 'A' ? videoA : videoB;
+    const prevVideo = activeBuffer === 'A' ? videoB : videoA;
     const nextBg = nextBuffer === 'A' ? bgLayerA : bgLayerB;
     const prevBg = activeBuffer === 'A' ? bgLayerB : bgLayerA;
 
-    nextImg.src = src;
-    nextImg.alt = item.caption || '추모 사진';
-    nextBg.style.backgroundImage = `url("${src}")`;
+    // Pause any previous video cleanly
+    if (prevVideo) {
+      prevVideo.onended = null;
+      prevVideo.onerror = null;
+      prevVideo.pause();
+    }
+
+    if (isVideo) {
+      nextImg.classList.add('hidden');
+      nextImg.removeAttribute('src');
+      nextVideo.classList.remove('hidden');
+      nextVideo.src = src;
+      nextVideo.currentTime = 0;
+      nextVideo.muted = Boolean(settings.muted);
+      nextVideo.volume = settings.volume;
+      nextVideo.loop = activeSlides.length <= 1;
+
+      nextBg.style.backgroundImage = posterUrl ? `url("${posterUrl}")` : '';
+      nextSlide.classList.add('is-video');
+      nextBg.classList.add('is-video');
+
+      // Pause BGM while video plays so audio does not clash
+      if (!bgmAudio.paused) {
+        bgmAudio.pause();
+      }
+    } else {
+      stopSlideVideo(nextVideo);
+      nextImg.classList.remove('hidden');
+      nextImg.src = src;
+      nextImg.alt = item.caption || '추모 사진';
+      nextBg.style.backgroundImage = `url("${src}")`;
+      nextSlide.classList.remove('is-video');
+      nextBg.classList.remove('is-video');
+
+      // Resume BGM when returning to photos if not muted
+      if (bgmAudio.paused && !settings.muted && audioStarted) {
+        bgmAudio.play().catch(() => {});
+      }
+    }
 
     stage.classList.toggle('single-slide', activeSlides.length <= 1);
 
@@ -1722,7 +2068,7 @@
     prevBg.classList.remove('active');
     void nextSlide.offsetWidth;
 
-    if (settings.kenBurns) {
+    if (!isVideo && settings.kenBurns) {
       nextSlide.classList.add('ken-burns');
     }
 
@@ -1735,6 +2081,26 @@
     nextBg.classList.add('active');
 
     activeBuffer = nextBuffer;
+
+    if (isVideo) {
+      nextVideo.onended = () => {
+        if (isPlaying && activeSlides.length > 1 && activeSlides[currentIndex]?.id === item.id) {
+          showSlide(currentIndex + 1);
+        }
+      };
+      nextVideo.onerror = () => {
+        if (activeSlides[currentIndex]?.id === item.id && activeSlides.length > 1) {
+          showSlide(currentIndex + 1, attempt + 1);
+        }
+      };
+      if (isPlaying) {
+        nextVideo.play().catch(() => {
+          // If unmuted autoplay is blocked before user gesture, retry muted
+          nextVideo.muted = true;
+          nextVideo.play().catch(() => {});
+        });
+      }
+    }
 
     renderCaption(item);
     if (item.gps && !item.locationResolved) {
@@ -1756,6 +2122,26 @@
     slideTimer = null;
     cancelAnimationFrame(progressRaf);
     progressBar.style.width = '0%';
+
+    const activeVideo = getActiveVideo();
+    if (activeVideo) {
+      // Video slides play for their full original duration (never cut off by intervalMs)
+      const tickVideo = () => {
+        const curVid = getActiveVideo();
+        if (!curVid) return;
+        if (Number.isFinite(curVid.duration) && curVid.duration > 0) {
+          const pct = Math.min(100, (curVid.currentTime / curVid.duration) * 100);
+          progressBar.style.width = `${pct}%`;
+        }
+        if (isPlaying && !curVid.ended) {
+          progressRaf = requestAnimationFrame(tickVideo);
+        }
+      };
+      if (isPlaying) {
+        progressRaf = requestAnimationFrame(tickVideo);
+      }
+      return;
+    }
 
     if (!isPlaying || activeSlides.length <= 1) return;
 
@@ -1804,6 +2190,13 @@
     stage.classList.remove('is-paused');
     playIcon.classList.add('hidden');
     pauseIcon.classList.remove('hidden');
+    const activeVideo = getActiveVideo();
+    if (activeVideo) {
+      activeVideo.play().catch(() => {
+        activeVideo.muted = true;
+        activeVideo.play().catch(() => {});
+      });
+    }
     resetSlideTimer();
     requestWakeLock();
   }
@@ -1816,6 +2209,10 @@
     clearTimeout(slideTimer);
     slideTimer = null;
     cancelAnimationFrame(progressRaf);
+    const activeVideo = getActiveVideo();
+    if (activeVideo) {
+      activeVideo.pause();
+    }
     releaseWakeLock();
   }
 
@@ -1853,6 +2250,10 @@
       audioPrompt.classList.add('hidden');
       return;
     }
+    if (getActiveVideo()) {
+      audioPrompt.classList.add('hidden');
+      return;
+    }
     const playPromise = bgmAudio.play();
     if (playPromise !== undefined) {
       playPromise
@@ -1876,9 +2277,11 @@
   function toggleMute() {
     settings.muted = !settings.muted;
     bgmAudio.muted = settings.muted;
+    videoA.muted = settings.muted;
+    videoB.muted = settings.muted;
     saveSettings();
     updateMuteIcon();
-    if (!settings.muted && !audioStarted) {
+    if (!settings.muted && !audioStarted && !getActiveVideo()) {
       tryStartAudio();
     } else if (settings.muted) {
       audioPrompt.classList.add('hidden');
@@ -2226,8 +2629,14 @@
       attachThumbSrc(img, item);
 
       const badge = document.createElement('span');
-      badge.className = 'photo-badge';
-      badge.textContent = item.source === 'static' ? '폴더 사진' : '추가한 사진';
+      if (item.mediaType === 'video') {
+        badge.className = 'photo-badge is-video';
+        badge.textContent =
+          item.duration > 0 ? `동영상 · ${formatDurationLabel(item.duration)}` : '동영상';
+      } else {
+        badge.className = 'photo-badge';
+        badge.textContent = item.source === 'static' ? '폴더 사진' : '추가한 사진';
+      }
 
       const delBtn = document.createElement('button');
       delBtn.className = 'photo-delete-btn';
@@ -2525,9 +2934,13 @@
       if (vol > 0 && settings.muted) {
         settings.muted = false;
         bgmAudio.muted = false;
+        videoA.muted = false;
+        videoB.muted = false;
         settingsMuteToggle.checked = false;
       }
       bgmAudio.volume = vol;
+      videoA.volume = vol;
+      videoB.volume = vol;
       volumeSlider.value = String(vol);
       settingsVolumeSlider.value = String(vol);
       settingsVolumeValue.textContent = `${Math.round(vol * 100)}%`;
@@ -2825,6 +3238,10 @@
         URL.revokeObjectURL(url);
       }
       slideUrlCache.clear();
+      for (const url of slideThumbUrlCache.values()) {
+        URL.revokeObjectURL(url);
+      }
+      slideThumbUrlCache.clear();
       currentGridPage = 1;
       await reloadPhotos();
       if (activeSlides.length > 0) showSlide(0);
